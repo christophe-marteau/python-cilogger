@@ -438,8 +438,12 @@ def _rcilogger(custom_lvl_formaters={}):
                               style='{', custom_lvl_formaters=custom_lvl_formaters)
     handler.setFormatter(ciformatter)
     rlogger = log.getLogger('root')
-    for hdlr in rlogger.handlers:
+    # Only remove the handlers installed by this function: removing *all* root handlers
+    # breaks host applications (pytest caplog/capsys handlers for instance) and the
+    # iteration over the mutated list skipped every other handler (accumulation).
+    for hdlr in [h for h in rlogger.handlers if getattr(h, '_cilogger_handler', False)]:
         rlogger.removeHandler(hdlr)
+    handler._cilogger_handler = True
     rlogger.addHandler(handler)
     return rlogger
 
