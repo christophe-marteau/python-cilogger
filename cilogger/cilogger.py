@@ -37,6 +37,7 @@ Example :
 """
 
 import logging as log
+import sys
 import typing
 import colors
 import re
@@ -207,12 +208,36 @@ class CiFormatter(log.Formatter):
         else:
             return s
 
+    def _complete_record(self, record: object):
+        """ Complete a record emitted by a logger which is not a CiLogger.
+
+        CiLogger._internal_filter is a *logger* filter: logging applies filters of the logger
+        the record is emitted through only, so a record coming from a plain Logger created
+        before cilogger import (pytest internals for instance) reaches the root handler
+        without the fields the format string needs.
+
+        :param object record: Logging's record
+        """
+        if not hasattr(record, 'clevel'):
+            record.clevel = CiLogger.levelcolors
+        if not hasattr(record, 'realFunctionName'):
+            record.realFunctionName = record.funcName
+        if not hasattr(record, 'prefix'):
+            record.prefix = CiLogger.message_default_prefix
+        if not hasattr(record, 'padding'):
+            record.padding = '{:{}>{}}'.format(
+                getattr(record, 'padding_default_enclosure_char',
+                        CiLogger.padding_default_enclosure_char),
+                getattr(record, 'padding_default_char', CiLogger.padding_default_char),
+                CiLogger.indent_count)
+
     def format(self, record: object):
         """ The logging Formatter format function and after we apply our colorize method
 
         :param object record: Logging's record
         :return: The logging message
         """
+        self._complete_record(record)
         format_orig = self._style._fmt
         
         str_level_name = log.getLevelName(record.levelno)
@@ -382,13 +407,28 @@ class CiLogger(log.getLoggerClass()):
 log.setLoggerClass(CiLogger)
 
 
+class CiStreamHandler(log.StreamHandler):
+    """ StreamHandler always writing to the current ``sys.stderr``.
+
+    ``logging.StreamHandler`` binds its stream at creation time. Under pytest, the captured
+    stream is closed at the end of the capture, and any later record would be emitted to a
+    closed file ("ValueError: I/O operation on closed file").
+    """
+    def __init__(self: object, level: int = log.NOTSET):
+        log.Handler.__init__(self, level)
+
+    @property
+    def stream(self: object):
+        return sys.stderr
+
+
 def _rcilogger(custom_lvl_formaters={}):
     """ Get a a root logger. This function should not be call outside this module
 
     :return: A root CiLogger with default message formatter
     """
     log.setLoggerClass(CiLogger)
-    handler = log.StreamHandler()
+    handler = CiStreamHandler()
     ciformatter = CiFormatter('<color fg=cyan>{asctime:12s}</> '
                               '<level>{levelname: >8s}</> '
                               '<color fg=green>{name: >35s}:</> '
